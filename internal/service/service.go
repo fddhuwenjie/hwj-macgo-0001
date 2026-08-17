@@ -382,7 +382,7 @@ func (s *Service) QueryRiskTasks() ([]domain.RiskSummary, error) {
 			if err != nil {
 				return err
 			}
-			boxes[box.ID] = box
+			boxes[task.ID] = box
 			list, err := tx.ListReadingsByTask(task.ID)
 			if err != nil {
 				return err
