@@ -89,7 +89,16 @@ func (s *Service) PackTask(taskID string, batchIDs []string) error {
 		if box.Status != domain.BoxIdle {
 			return fmt.Errorf("药箱 %s 已被占用", box.ID)
 		}
+		// 先校验全部批次（存在、空闲、温区匹配、无重复），全部通过后再统一写入。
+		// 否则一旦中途某个批次校验失败，已写入的批次会残留在占用状态，
+		// 导致任务、药箱虽回退但批次无法再用于其他任务。
+		batches := make([]*domain.Batch, 0, len(batchIDs))
+		seen := make(map[string]struct{}, len(batchIDs))
 		for _, bid := range batchIDs {
+			if _, dup := seen[bid]; dup {
+				return domain.ErrBatchAlreadyAssigned
+			}
+			seen[bid] = struct{}{}
 			batch, err := tx.GetBatch(bid)
 			if err != nil {
 				return err
@@ -100,6 +109,9 @@ func (s *Service) PackTask(taskID string, batchIDs []string) error {
 			if !domain.TemperatureFits(box.MinTemp, box.MaxTemp, batch.MinTemp, batch.MaxTemp) {
 				return domain.ErrTemperatureMismatch
 			}
+			batches = append(batches, batch)
+		}
+		for _, batch := range batches {
 			batch.Status = domain.BatchAssigned
 			batch.AssignedTaskID = taskID
 			if err := tx.UpdateBatch(batch); err != nil {

@@ -182,6 +182,31 @@ func TestPackTaskTemperatureMismatchLeavesAllStateUnchanged(t *testing.T) {
 	}
 }
 
+// TestPackFailureFreesBatchForOtherTask 复现用户报告的问题：
+// 同一任务装入两个批次，前一批次温区符合、后一批次不匹配导致装箱失败后，
+// 前一批次必须保持空闲，并能被装入另一个任务。
+func TestPackFailureFreesBatchForOtherTask(t *testing.T) {
+	start := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	svc, _ := setupService(t, start)
+	mustCreateBox(t, svc, "box-1", 2.0, 8.0)
+	mustCreateBox(t, svc, "box-2", 2.0, 8.0)
+	mustCreateBatch(t, svc, "batch-fit", "疫苗A", 2.0, 8.0)
+	mustCreateBatch(t, svc, "batch-hot", "高温药品", 10.0, 15.0)
+	deadline := start.Add(24 * time.Hour)
+	mustCreateTask(t, svc, "task-1", "box-1", "北京", "上海", deadline)
+	mustCreateTask(t, svc, "task-2", "box-2", "北京", "广州", deadline)
+
+	// task-1 装箱：batch-fit 温区符合，batch-hot 不匹配，整体应失败。
+	if err := svc.PackTask("task-1", []string{"batch-fit", "batch-hot"}); err != domain.ErrTemperatureMismatch {
+		t.Fatalf("expected temperature mismatch, got %v", err)
+	}
+
+	// batch-fit 仍应空闲，并能被另一个任务正常装箱使用。
+	if err := svc.PackTask("task-2", []string{"batch-fit"}); err != nil {
+		t.Fatalf("batch-fit should be reusable after a failed pack, got: %v", err)
+	}
+}
+
 func TestBatchCannotBeAssignedTwice(t *testing.T) {
 	start := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
 	svc, _ := setupService(t, start)
