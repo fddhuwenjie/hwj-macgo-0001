@@ -61,8 +61,10 @@ func ComputeRiskSummaries(tasks []*Task, boxes map[string]*Box, readings map[str
 				if mag > maxMag {
 					maxMag = mag
 				}
-				breachStart = &r.Time
-				hasBreach = true
+				if !hasBreach {
+					breachStart = &r.Time
+					hasBreach = true
+				}
 				breachEnd = &r.Time
 			}
 		}
