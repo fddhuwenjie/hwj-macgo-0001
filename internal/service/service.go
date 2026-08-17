@@ -168,6 +168,9 @@ func (s *Service) Handover(taskID, fromStop, toStop, handler string) error {
 		if task.ShippedAt != nil && !now.After(*task.ShippedAt) {
 			return domain.ErrHandoverNotContinuous
 		}
+		if toStop == task.Destination {
+			return fmt.Errorf("到达目的地请使用到货验收")
+		}
 		seq := 0
 		handovers, _ := tx.ListHandoversByTask(taskID)
 		if len(handovers) > 0 {
