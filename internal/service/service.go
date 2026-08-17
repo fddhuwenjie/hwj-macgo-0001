@@ -100,6 +100,10 @@ func (s *Service) PackTask(taskID string, batchIDs []string) error {
 			if !domain.TemperatureFits(box.MinTemp, box.MaxTemp, batch.MinTemp, batch.MaxTemp) {
 				return domain.ErrTemperatureMismatch
 			}
+		}
+		// 所有批次通过校验后再统一分配，避免失败路径留下部分写入。
+		for _, bid := range batchIDs {
+			batch, _ := tx.GetBatch(bid)
 			batch.Status = domain.BatchAssigned
 			batch.AssignedTaskID = taskID
 			if err := tx.UpdateBatch(batch); err != nil {
