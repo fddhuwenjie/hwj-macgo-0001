@@ -382,7 +382,8 @@ func (s *Service) QueryRiskTasks() ([]domain.RiskSummary, error) {
 			if err != nil {
 				return err
 			}
-			boxes[task.ID] = box
+			// 以 BoxID 为键，与 ComputeRiskSummaries 中的 boxes[task.BoxID] 查找保持一致。
+			boxes[task.BoxID] = box
 			list, err := tx.ListReadingsByTask(task.ID)
 			if err != nil {
 				return err
