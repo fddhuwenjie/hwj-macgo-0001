@@ -94,7 +94,8 @@ func (s *Service) PackTask(taskID string, batchIDs []string) error {
 			if err != nil {
 				return err
 			}
-			if batch.Status != domain.BatchFree && batch.AssignedTaskID == taskID {
+			// 已被其他进行中任务占用的批次不可装箱：状态非空闲且归属另一个任务时拒绝。
+			if batch.Status != domain.BatchFree && batch.AssignedTaskID != "" && batch.AssignedTaskID != taskID {
 				return domain.ErrBatchAlreadyAssigned
 			}
 			if !domain.TemperatureFits(box.MinTemp, box.MaxTemp, batch.MinTemp, batch.MaxTemp) {

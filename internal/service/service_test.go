@@ -149,6 +149,46 @@ func TestBatchCannotBeAssignedTwice(t *testing.T) {
 	if err := svc.PackTask("task-2", []string{"batch-1"}); err != domain.ErrBatchAlreadyAssigned {
 		t.Fatalf("expected batch already assigned error, got %v", err)
 	}
+
+	// 被拒绝后，原任务的归属与批次占用必须保持一致，不得被新任务覆盖。
+	var task1, task2 *domain.Task
+	var batch1 *domain.Batch
+	svc.store.Atomic(func(tx store.TxStore) error {
+		task1, _ = tx.GetTask("task-1")
+		task2, _ = tx.GetTask("task-2")
+		batch1, _ = tx.GetBatch("batch-1")
+		return nil
+	})
+	if !contains(task1.BatchIDs, "batch-1") {
+		t.Fatalf("task-1 should still contain batch-1, got %v", task1.BatchIDs)
+	}
+	if task1.Status != domain.TaskPacked {
+		t.Fatalf("task-1 status should remain PACKED, got %s", task1.Status)
+	}
+	if batch1.Status != domain.BatchAssigned || batch1.AssignedTaskID != "task-1" {
+		t.Fatalf("batch-1 ownership must not be overwritten, got status=%s task=%q", batch1.Status, batch1.AssignedTaskID)
+	}
+	if len(task2.BatchIDs) != 0 {
+		t.Fatalf("task-2 must not contain any batch, got %v", task2.BatchIDs)
+	}
+	if task2.Status != domain.TaskCreated {
+		t.Fatalf("task-2 status should remain CREATED, got %s", task2.Status)
+	}
+
+	// 正常空闲批次仍可装箱。
+	mustCreateBatch(t, svc, "batch-2", "疫苗B", 3.0, 7.0)
+	if err := svc.PackTask("task-2", []string{"batch-2"}); err != nil {
+		t.Fatalf("idle batch-2 should be packable into task-2, got %v", err)
+	}
+}
+
+func contains(slice []string, v string) bool {
+	for _, s := range slice {
+		if s == v {
+			return true
+		}
+	}
+	return false
 }
 
 func TestConsecutiveViolationsTriggerReviewAndBlockAccept(t *testing.T) {
