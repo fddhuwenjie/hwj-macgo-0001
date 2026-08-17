@@ -94,7 +94,7 @@ func (s *Service) PackTask(taskID string, batchIDs []string) error {
 			if err != nil {
 				return err
 			}
-			if batch.Status != domain.BatchFree && batch.AssignedTaskID == taskID {
+			if batch.Status != domain.BatchFree {
 				return domain.ErrBatchAlreadyAssigned
 			}
 			if !domain.TemperatureFits(box.MinTemp, box.MaxTemp, batch.MinTemp, batch.MaxTemp) {
