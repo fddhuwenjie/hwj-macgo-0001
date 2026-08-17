@@ -133,6 +133,55 @@ func TestTemperatureMismatchOnPack(t *testing.T) {
 	}
 }
 
+func TestPackTaskTemperatureMismatchLeavesAllStateUnchanged(t *testing.T) {
+	start := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	svc, _ := setupService(t, start)
+	mustCreateBox(t, svc, "box-1", 2.0, 8.0)
+	mustCreateBatch(t, svc, "batch-fit", "疫苗A", 2.0, 8.0)
+	mustCreateBatch(t, svc, "batch-hot", "高温药品", 10.0, 15.0)
+	mustCreateTask(t, svc, "task-1", "box-1", "北京", "上海", start.Add(24*time.Hour))
+
+	err := svc.PackTask("task-1", []string{"batch-fit", "batch-hot"})
+	if err != domain.ErrTemperatureMismatch {
+		t.Fatalf("expected temperature mismatch, got %v", err)
+	}
+
+	err = svc.store.Atomic(func(tx store.TxStore) error {
+		task, err := tx.GetTask("task-1")
+		if err != nil {
+			return err
+		}
+		box, err := tx.GetBox("box-1")
+		if err != nil {
+			return err
+		}
+		fit, err := tx.GetBatch("batch-fit")
+		if err != nil {
+			return err
+		}
+		hot, err := tx.GetBatch("batch-hot")
+		if err != nil {
+			return err
+		}
+
+		if task.Status != domain.TaskCreated || len(task.BatchIDs) != 0 {
+			t.Fatalf("task changed after rejected pack: status=%s batches=%v", task.Status, task.BatchIDs)
+		}
+		if box.Status != domain.BoxIdle {
+			t.Fatalf("box changed after rejected pack: status=%s", box.Status)
+		}
+		for _, batch := range []*domain.Batch{fit, hot} {
+			if batch.Status != domain.BatchFree || batch.AssignedTaskID != "" {
+				t.Fatalf("batch %s changed after rejected pack: status=%s task=%q", batch.ID, batch.Status, batch.AssignedTaskID)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("inspect state: %v", err)
+	}
+}
+
 func TestBatchCannotBeAssignedTwice(t *testing.T) {
 	start := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
 	svc, _ := setupService(t, start)

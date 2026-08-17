@@ -100,10 +100,6 @@ func (s *Service) PackTask(taskID string, batchIDs []string) error {
 			if !domain.TemperatureFits(box.MinTemp, box.MaxTemp, batch.MinTemp, batch.MaxTemp) {
 				return domain.ErrTemperatureMismatch
 			}
-		}
-		// 分配批次
-		for _, bid := range batchIDs {
-			batch, _ := tx.GetBatch(bid)
 			batch.Status = domain.BatchAssigned
 			batch.AssignedTaskID = taskID
 			if err := tx.UpdateBatch(batch); err != nil {
