@@ -280,6 +280,63 @@ func TestRiskSummarySorting(t *testing.T) {
 	}
 }
 
+func TestRiskSummarySortsEqualMagnitudeByBreachDuration(t *testing.T) {
+	start := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	svc, fc := setupService(t, start)
+
+	// Insert the shorter task first so stable insertion order cannot mask a
+	// failure to calculate the duration tie-breaker.
+	mustCreateBox(t, svc, "box-short", 2.0, 8.0)
+	mustCreateBox(t, svc, "box-long", 2.0, 8.0)
+	mustCreateBatch(t, svc, "batch-short", "疫苗短途", 2.0, 8.0)
+	mustCreateBatch(t, svc, "batch-long", "疫苗长途", 2.0, 8.0)
+	mustCreateTask(t, svc, "task-short", "box-short", "无锡", "苏州", start.Add(12*time.Hour))
+	mustCreateTask(t, svc, "task-long", "box-long", "无锡", "南京", start.Add(12*time.Hour))
+	mustPackageAndShip(t, svc, fc, "task-short", "box-short", []string{"batch-short"}, start)
+	mustPackageAndShip(t, svc, fc, "task-long", "box-long", []string{"batch-long"}, start)
+
+	// Both tasks breach by exactly 5 degrees. The longer task spans 20 minutes.
+	fc.T = fc.T.Add(10 * time.Minute)
+	if err := svc.AddTemperatureReading("task-long", 13.0); err != nil {
+		t.Fatal(err)
+	}
+	fc.T = fc.T.Add(10 * time.Minute)
+	if err := svc.AddTemperatureReading("task-long", 13.0); err != nil {
+		t.Fatal(err)
+	}
+	fc.T = fc.T.Add(10 * time.Minute)
+	if err := svc.AddTemperatureReading("task-long", 13.0); err != nil {
+		t.Fatal(err)
+	}
+
+	// The shorter task spans only 5 minutes and remains active in transit.
+	fc.T = fc.T.Add(10 * time.Minute)
+	if err := svc.AddTemperatureReading("task-short", 13.0); err != nil {
+		t.Fatal(err)
+	}
+	fc.T = fc.T.Add(5 * time.Minute)
+	if err := svc.AddTemperatureReading("task-short", 13.0); err != nil {
+		t.Fatal(err)
+	}
+
+	risks, err := svc.QueryRiskTasks()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(risks) != 2 {
+		t.Fatalf("expected 2 risk summaries, got %d", len(risks))
+	}
+	if risks[0].TaskID != "task-long" {
+		t.Fatalf("expected longer breach task first, got %s", risks[0].TaskID)
+	}
+	if risks[0].TotalBreachDuration != 20*time.Minute {
+		t.Fatalf("expected task-long breach duration 20m, got %s", risks[0].TotalBreachDuration)
+	}
+	if risks[1].TaskID != "task-short" || risks[1].TotalBreachDuration != 5*time.Minute {
+		t.Fatalf("expected task-short breach duration 5m, got %s for %s", risks[1].TotalBreachDuration, risks[1].TaskID)
+	}
+}
+
 func mustPackageAndShip(t *testing.T, svc *Service, fc *clock.FakeClock, taskID, boxID string, batchIDs []string, start time.Time) {
 	t.Helper()
 	if err := svc.PackTask(taskID, batchIDs); err != nil {
